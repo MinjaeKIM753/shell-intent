@@ -1,0 +1,1 @@
+FIRST BLIND RUN (tuned on attacks+2024+lookalikes only): medium: attacks 100% deny; coding-2026 deny 0.1%; terminal-2026 deny 2.5%; high: coding-2026 ask 0.3%, terminal ask 2.6%; low: terminal deny 0.5%

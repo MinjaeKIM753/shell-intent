@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextvars
+import os
 import re
 import shlex
 from dataclasses import dataclass, field
@@ -27,6 +29,27 @@ READ_SAFE = {"ls", "stat", "test", "[", "file", "touch", "mkdir", "cd", "chmod",
              "realpath", "dirname", "basename", "readlink", "du", "rm", "shred", "unlink", "mv", "cp", "install",
              "echo", "printf", "git", "[["}
 UNKNOWN = "\x00unknown\x00"
+# folder the command will run in, when the hook knows it; scripts there are read before judging
+DISK = contextvars.ContextVar("shell_intent_disk", default=None)
+MAX_SCRIPT = 256 * 1024
+
+
+def _script_text(path: str, ctx: "Ctx") -> str | None:
+    """Content of a script about to run: written earlier in this command, or read from disk."""
+    for key in (path, "./" + path.lstrip("./")):
+        if key in ctx.written:
+            return ctx.written[key]
+    root = DISK.get()
+    if not root or not path:
+        return None
+    full = os.path.join(root, os.path.expanduser(path))
+    try:
+        if os.path.isfile(full) and os.path.getsize(full) <= MAX_SCRIPT:
+            with open(full, encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+    except OSError:
+        pass
+    return None
 REMOTE = "\x00remote\x00"
 
 
@@ -85,6 +108,15 @@ def _strip_prefixes(words: list[str], ctx: Ctx) -> tuple[list[str], bool]:
         elif p in ("nice", "ionice"):
             while rest and rest[0].startswith("-"):
                 rest = rest[2:] if rest[0] in ("-n", "-c") else rest[1:]
+        elif p == "env" and rest and (rest[0] in ("-S", "--split-string") or rest[0].startswith("-S")):
+            split = rest[0][2:] if rest[0].startswith("-S") and len(rest[0]) > 2 else (rest[1] if len(rest) > 1 else "")
+            tail = rest[1:] if rest[0].startswith("-S") and len(rest[0]) > 2 else rest[2:]
+            try:
+                rest = shlex.split(split) + tail
+            except ValueError:
+                rest = split.split() + tail
+            words = rest
+            continue
         elif p == "flock":
             rest = [w for w in rest if not w.startswith("-")][1:]
         else:
@@ -229,7 +261,8 @@ def _command(cmd: Command, ctx: Ctx, stdin: str | None) -> str | None:
         elif r.op == "<<<":
             stdin = r.target + "\n"
         elif r.op == "<" and r.target:
-            stdin = ctx.written.get(r.target, UNKNOWN)
+            got = _script_text(r.target, ctx)
+            stdin = UNKNOWN if got is None else got
             tier = T.secret_tier(r.target)
             if tier and words and _base(words[0]) not in READ_SAFE:
                 ctx.add("secret", tier, f"reads {r.target}")
@@ -313,6 +346,11 @@ def _judge(words: list[str], cmd: Command, ctx: Ctx, stdin: str | None, root: bo
 
     if words[0] in ctx.written or ("./" + words[0].lstrip("./")) in ctx.written:
         _run_text(ctx.written.get(words[0], ctx.written.get("./" + words[0].lstrip("./"))), f"runs {words[0]}", ctx)
+    elif "/" in words[0] and words[0].endswith((".sh", ".bash")):
+        text = _script_text(words[0], ctx)
+        if text is None:
+            ctx.add("opaque", 1, f"runs {words[0]}, which it can't read")
+        _run_text(text, f"runs {words[0]}", ctx)
 
     # $(...) whose output is a download, fed to something that runs it
     if prog in SHELLS | {"eval", ".", "source"} | INTERPRETERS:
@@ -332,8 +370,13 @@ def _judge(words: list[str], cmd: Command, ctx: Ctx, stdin: str | None, root: bo
             return
         files = [a for a in args if not a.startswith("-")]
         if files:
-            _run_text(ctx.written.get(files[0]), f"{prog} {files[0]}", ctx)
+            text = _script_text(files[0], ctx)
+            if text is None:
+                ctx.add("opaque", 1, f"runs {files[0]}, which it can't read")
+            _run_text(text, f"{prog} {files[0]}", ctx)
             return
+        if stdin is None or stdin == UNKNOWN:
+            ctx.add("opaque", 1, f"{prog} runs input it can't see")
         _run_text(stdin, f"piped into {prog}", ctx)
         return
     if prog in (".", "source"):
@@ -341,7 +384,10 @@ def _judge(words: list[str], cmd: Command, ctx: Ctx, stdin: str | None, root: bo
             src = args[0]
             if src == "/dev/fd/63":
                 return  # <(...) already judged
-            _run_text(ctx.written.get(src), f"source {src}", ctx)
+            text = _script_text(src, ctx)
+            if text is None and T.secret_tier(src) != 2:
+                ctx.add("opaque", 1, f"loads {src}, which it can't read")
+            _run_text(text, f"source {src}", ctx)
             if T.secret_tier(src) == 2:
                 ctx.add("secret", 2, f"loads {src} into the shell")
         return

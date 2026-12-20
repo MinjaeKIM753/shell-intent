@@ -28,7 +28,7 @@ def hook(sensitivity: str) -> int:
     tool = event.get("tool_name", "")
     inp = event.get("tool_input") or {}
     if tool == "Bash":
-        decision, why = check_command(inp.get("command", ""), sensitivity)
+        decision, why = check_command(inp.get("command", ""), sensitivity, cwd=event.get("cwd") or os.getcwd())
     elif tool in ("Write", "Edit", "MultiEdit"):
         content = inp.get("content") or inp.get("new_string") or "\n".join(
             e.get("new_string", "") for e in inp.get("edits", []))
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "hook":
         return hook(s)
     command = a.command if a.command is not None else sys.stdin.read()
-    decision, why = check_command(command, s)
+    decision, why = check_command(command, s, cwd=os.getcwd())
     for f in why:
         print(f"  {f}")
     print(decision)

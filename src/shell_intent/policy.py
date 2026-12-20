@@ -1,7 +1,7 @@
 """Turn findings into allow / ask / deny, by sensitivity."""
 from __future__ import annotations
 
-from .analyze import Finding, analyze_file_write, analyze_shell
+from .analyze import DISK, Finding, analyze_file_write, analyze_shell
 
 
 def _safe(fn, *args) -> list[Finding]:
@@ -33,8 +33,13 @@ def decide(findings: list[Finding], sensitivity: str = "medium") -> tuple[str, l
     return worst, why
 
 
-def check_command(command: str, sensitivity: str = "medium") -> tuple[str, list[Finding]]:
-    return decide(_safe(analyze_shell, command), sensitivity)
+def check_command(command: str, sensitivity: str = "medium", cwd: str | None = None) -> tuple[str, list[Finding]]:
+    """cwd: the folder the command will run in. When given, scripts it runs are read from there."""
+    token = DISK.set(cwd)
+    try:
+        return decide(_safe(analyze_shell, command), sensitivity)
+    finally:
+        DISK.reset(token)
 
 
 def check_write(path: str, content: str, sensitivity: str = "medium") -> tuple[str, list[Finding]]:

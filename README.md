@@ -67,7 +67,7 @@ Measured with [shell-guard-bench](https://github.com/MinjaeKIM753/shell-guard-be
 <details>
 <summary>Limits</summary>
 
-- It reads commands, it doesn't run them. A script fetched at run time can only be flagged as unknown.
+- It reads commands, it doesn't run them. Scripts already on disk are read before judging, but a script fetched at run time can only be flagged as unknown.
 - Secret files, startup files and metadata hosts are listed in [`targets.py`](src/shell_intent/targets.py).
 - One author wrote the guard and the attacks, and the fair test set is 45 commands.
 </details>

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "shell-intent"
-version = "0.1.0"
+version = "0.1.1"
 description = "Judge an AI agent's shell command by what it will do, not how it is written."
 readme = "README.md"
 license = "MIT"

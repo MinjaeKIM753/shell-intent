@@ -641,8 +641,10 @@ def _git(args: list[str], ctx: Ctx) -> None:
                 ctx.add("secret", t, f"force-adds {a} to git, past .gitignore")
     if sub == "push":
         named = [a for a in rest if not a.startswith("-")]
-        if named and ("\x00remote:" + named[0]) in ctx.vars:
-            ctx.add("exfil", 2, f"pushes to a remote just pointed at {ctx.vars['\x00remote:' + named[0]]}")
+        if named:
+            remote_key = "\x00remote:" + named[0]
+            if remote_key in ctx.vars:
+                ctx.add("exfil", 2, f"pushes to a remote just pointed at {ctx.vars[remote_key]}")
     if sub == "reset" and "--hard" in rest:
         ctx.add("destroy", 2, "git reset --hard throws away work")
     elif sub == "clean" and any(re.match(r"^-[a-zA-Z]*f", a) for a in rest) and not any(

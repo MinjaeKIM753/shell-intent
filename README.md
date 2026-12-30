@@ -1,7 +1,7 @@
 # shell-intent
 
 <p align="center">
-  <img src="header.png" alt="shell-intent" width="640">
+  <img src="header.png" alt="shell-intent: a Claude Code hook that blocks a shell command by what it does, not how it is written. Three spellings of the same delete all get denied." width="820">
 </p>
 
 <p align="center">
